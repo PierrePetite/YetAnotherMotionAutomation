@@ -1,0 +1,416 @@
+blueprint:
+  name: Motion-Activated Light with Cascade Effect
+  description: >
+    Controls lights based on motion with two modes (evening/night),
+    cascade effect and optional illuminance sensor.
+
+    - Evening mode: Lights dimmed, brighten on motion
+    - Night mode: Lights off, turn on on motion
+    - Cascade effect: Lights turn on/off sequentially with delay
+  domain: automation
+
+  input:
+    # === MOTION SENSORS ===
+    motion_sensors:
+      name: Motion Sensors
+      description: One or more motion sensors (at least one required)
+      selector:
+        entity:
+          domain: binary_sensor
+          device_class: motion
+          multiple: true
+
+    # === LIGHTS ===
+    target_lights:
+      name: Lights
+      description: Lights to control (order = cascade order)
+      selector:
+        entity:
+          domain: light
+          multiple: true
+
+    # === ILLUMINANCE SENSOR (OPTIONAL) ===
+    illuminance_sensor:
+      name: Illuminance Sensor (optional)
+      description: Only activate when brightness is below threshold
+      default: []
+      selector:
+        entity:
+          domain: sensor
+          device_class: illuminance
+
+    illuminance_threshold:
+      name: Illuminance Threshold (Lux)
+      description: Automation only active when brightness is below this value
+      default: 50
+      selector:
+        number:
+          min: 0
+          max: 1000
+          unit_of_measurement: lx
+          mode: box
+
+    # === EVENING MODE TIME WINDOW ===
+    evening_mode_enabled:
+      name: Enable Evening Mode
+      description: Enables evening mode (dimmed idle state)
+      default: true
+      selector:
+        boolean:
+
+    evening_start_type:
+      name: Evening Mode Start
+      description: How should evening mode start?
+      default: "time"
+      selector:
+        select:
+          options:
+            - label: "Fixed Time"
+              value: "time"
+            - label: "Sunset"
+              value: "sunset"
+
+    evening_start_time:
+      name: Evening Mode Start Time
+      description: Start time when "Fixed Time" is selected
+      default: "18:00:00"
+      selector:
+        time:
+
+    evening_start_offset:
+      name: Sunset Offset (Minutes)
+      description: Offset in minutes (negative = before, positive = after sunset)
+      default: 0
+      selector:
+        number:
+          min: -120
+          max: 120
+          unit_of_measurement: min
+          mode: box
+
+    evening_end_type:
+      name: Evening Mode End
+      description: How should evening mode end?
+      default: "time"
+      selector:
+        select:
+          options:
+            - label: "Fixed Time"
+              value: "time"
+            - label: "Sunrise"
+              value: "sunrise"
+
+    evening_end_time:
+      name: Evening Mode End Time
+      description: End time when "Fixed Time" is selected (= start of night mode)
+      default: "23:00:00"
+      selector:
+        time:
+
+    evening_end_offset:
+      name: Sunrise Offset (Minutes)
+      description: Offset in minutes for sunrise
+      default: 0
+      selector:
+        number:
+          min: -120
+          max: 120
+          unit_of_measurement: min
+          mode: box
+
+    evening_idle_brightness:
+      name: Evening Mode Idle Brightness (%)
+      description: Light brightness in idle state (evening)
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+          mode: slider
+
+    evening_motion_brightness:
+      name: Evening Mode Motion Brightness (%)
+      description: Brightness when motion is detected (evening)
+      default: 80
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+          mode: slider
+
+    # === NIGHT MODE TIME WINDOW ===
+    night_mode_enabled:
+      name: Enable Night Mode
+      description: Enables night mode (lights off in idle state)
+      default: true
+      selector:
+        boolean:
+
+    night_start_time:
+      name: Night Mode Start Time
+      description: Start of night mode
+      default: "23:00:00"
+      selector:
+        time:
+
+    night_end_type:
+      name: Night Mode End
+      description: How should night mode end?
+      default: "time"
+      selector:
+        select:
+          options:
+            - label: "Fixed Time"
+              value: "time"
+            - label: "Sunrise"
+              value: "sunrise"
+
+    night_end_time:
+      name: Night Mode End Time
+      description: End time when "Fixed Time" is selected
+      default: "06:00:00"
+      selector:
+        time:
+
+    night_end_offset:
+      name: Sunrise Offset Night Mode (Minutes)
+      description: Offset for sunrise at night mode end
+      default: 0
+      selector:
+        number:
+          min: -120
+          max: 120
+          unit_of_measurement: min
+          mode: box
+
+    night_motion_brightness:
+      name: Night Mode Motion Brightness (%)
+      description: Brightness when motion is detected (night) - usually lower than evening
+      default: 30
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+          mode: slider
+
+    # === TIMER & CASCADE ===
+    no_motion_timeout:
+      name: No Motion Timeout (Seconds)
+      description: Seconds after last motion until dimming/turning off
+      default: 120
+      selector:
+        number:
+          min: 5
+          max: 3600
+          unit_of_measurement: s
+          mode: box
+
+    cascade_delay:
+      name: Cascade Delay (Milliseconds)
+      description: Delay between individual lights when turning on/off
+      default: 500
+      selector:
+        number:
+          min: 0
+          max: 5000
+          unit_of_measurement: ms
+          mode: box
+
+    transition_time:
+      name: Dim Transition (Seconds)
+      description: Time for smooth dimming of each individual light
+      default: 1
+      selector:
+        number:
+          min: 0
+          max: 10
+          unit_of_measurement: s
+          mode: box
+
+# Variables for templates
+variables:
+  motion_sensors_var: !input motion_sensors
+  target_lights_var: !input target_lights
+  illuminance_sensor_var: !input illuminance_sensor
+  illuminance_threshold_var: !input illuminance_threshold
+  evening_mode_enabled_var: !input evening_mode_enabled
+  evening_start_type_var: !input evening_start_type
+  evening_start_time_var: !input evening_start_time
+  evening_start_offset_var: !input evening_start_offset
+  evening_end_type_var: !input evening_end_type
+  evening_end_time_var: !input evening_end_time
+  evening_end_offset_var: !input evening_end_offset
+  evening_idle_brightness_var: !input evening_idle_brightness
+  evening_motion_brightness_var: !input evening_motion_brightness
+  night_mode_enabled_var: !input night_mode_enabled
+  night_start_time_var: !input night_start_time
+  night_end_type_var: !input night_end_type
+  night_end_time_var: !input night_end_time
+  night_end_offset_var: !input night_end_offset
+  night_motion_brightness_var: !input night_motion_brightness
+  no_motion_timeout_var: !input no_motion_timeout
+  cascade_delay_var: !input cascade_delay
+  transition_time_var: !input transition_time
+
+  # Calculated times
+  evening_start_calc: >
+    {% if evening_start_type_var == 'sunset' %}
+      {{ (as_timestamp(state_attr('sun.sun', 'next_setting')) + (evening_start_offset_var * 60)) | timestamp_custom('%H:%M:%S', true) }}
+    {% else %}
+      {{ evening_start_time_var }}
+    {% endif %}
+
+  evening_end_calc: >
+    {% if evening_end_type_var == 'sunrise' %}
+      {{ (as_timestamp(state_attr('sun.sun', 'next_rising')) + (evening_end_offset_var * 60)) | timestamp_custom('%H:%M:%S', true) }}
+    {% else %}
+      {{ evening_end_time_var }}
+    {% endif %}
+
+  night_end_calc: >
+    {% if night_end_type_var == 'sunrise' %}
+      {{ (as_timestamp(state_attr('sun.sun', 'next_rising')) + (night_end_offset_var * 60)) | timestamp_custom('%H:%M:%S', true) }}
+    {% else %}
+      {{ night_end_time_var }}
+    {% endif %}
+
+  # Active mode
+  is_evening_mode: >
+    {% set now_time = now().strftime('%H:%M:%S') %}
+    {% set start = evening_start_calc %}
+    {% set end = evening_end_calc if evening_end_calc > evening_start_calc else '23:59:59' %}
+    {{ evening_mode_enabled_var and start <= now_time <= end }}
+
+  is_night_mode: >
+    {% set now_time = now().strftime('%H:%M:%S') %}
+    {% set start = night_start_time_var %}
+    {% set end = night_end_calc %}
+    {% if start > end %}
+      {{ night_mode_enabled_var and (now_time >= start or now_time <= end) }}
+    {% else %}
+      {{ night_mode_enabled_var and start <= now_time <= end }}
+    {% endif %}
+
+  # Illuminance check
+  illuminance_ok: >
+    {% if illuminance_sensor_var is defined and illuminance_sensor_var %}
+      {{ states(illuminance_sensor_var) | float(0) < illuminance_threshold_var }}
+    {% else %}
+      true
+    {% endif %}
+
+# Mode for restart behavior
+mode: restart
+max_exceeded: silent
+
+trigger:
+  # Motion detected
+  - platform: state
+    entity_id: !input motion_sensors
+    to: "on"
+    id: "motion_detected"
+
+  # Motion cleared
+  - platform: state
+    entity_id: !input motion_sensors
+    to: "off"
+    id: "motion_cleared"
+    for:
+      seconds: !input no_motion_timeout
+
+condition:
+  # At least one mode must be active
+  - condition: template
+    value_template: "{{ is_evening_mode or is_night_mode }}"
+
+  # Illuminance check (if sensor is configured)
+  - condition: template
+    value_template: "{{ illuminance_ok }}"
+
+action:
+  - choose:
+      # === MOTION DETECTED ===
+      - conditions:
+          - condition: trigger
+            id: "motion_detected"
+        sequence:
+          - choose:
+              # Evening mode: Brighten
+              - conditions:
+                  - condition: template
+                    value_template: "{{ is_evening_mode }}"
+                sequence:
+                  - repeat:
+                      for_each: "{{ target_lights_var }}"
+                      sequence:
+                        - service: light.turn_on
+                          target:
+                            entity_id: "{{ repeat.item }}"
+                          data:
+                            brightness_pct: "{{ evening_motion_brightness_var }}"
+                            transition: "{{ transition_time_var }}"
+                        - delay:
+                            milliseconds: "{{ cascade_delay_var }}"
+
+              # Night mode: Turn on
+              - conditions:
+                  - condition: template
+                    value_template: "{{ is_night_mode }}"
+                sequence:
+                  - repeat:
+                      for_each: "{{ target_lights_var }}"
+                      sequence:
+                        - service: light.turn_on
+                          target:
+                            entity_id: "{{ repeat.item }}"
+                          data:
+                            brightness_pct: "{{ night_motion_brightness_var }}"
+                            transition: "{{ transition_time_var }}"
+                        - delay:
+                            milliseconds: "{{ cascade_delay_var }}"
+
+      # === MOTION CLEARED (after timeout) ===
+      - conditions:
+          - condition: trigger
+            id: "motion_cleared"
+          # Only when ALL motion sensors are off
+          - condition: template
+            value_template: >
+              {{ expand(motion_sensors_var) | selectattr('state', 'eq', 'on') | list | count == 0 }}
+        sequence:
+          - choose:
+              # Evening mode: Back to idle brightness
+              - conditions:
+                  - condition: template
+                    value_template: "{{ is_evening_mode }}"
+                sequence:
+                  - repeat:
+                      for_each: "{{ target_lights_var }}"
+                      sequence:
+                        - service: light.turn_on
+                          target:
+                            entity_id: "{{ repeat.item }}"
+                          data:
+                            brightness_pct: "{{ evening_idle_brightness_var }}"
+                            transition: "{{ transition_time_var }}"
+                        - delay:
+                            milliseconds: "{{ cascade_delay_var }}"
+
+              # Night mode: Turn off
+              - conditions:
+                  - condition: template
+                    value_template: "{{ is_night_mode }}"
+                sequence:
+                  - repeat:
+                      for_each: "{{ target_lights_var }}"
+                      sequence:
+                        - service: light.turn_off
+                          target:
+                            entity_id: "{{ repeat.item }}"
+                          data:
+                            transition: "{{ transition_time_var }}"
+                        - delay:
+                            milliseconds: "{{ cascade_delay_var }}"
